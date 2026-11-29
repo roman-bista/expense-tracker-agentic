@@ -2,7 +2,6 @@ cat > .gitignore <<'EOF'
 # Python
 __pycache__/
 *.py[cod]
-*.pyo
 
 # Virtual environments
 .venv/
@@ -10,19 +9,21 @@ venv/
 **/.venv/
 **/venv/
 
-# Environment secrets
+# Environment variables and secrets
 .env
 .env.*
 
 # Private files
 prompts.txt
+**/prompts.txt
 .claude/
+**/.claude/
+
+# macOS
+.DS_Store
 
 # Local databases
 *.db
 *.sqlite
 *.sqlite3
-
-# macOS
-.DS_Store
 EOF
