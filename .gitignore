@@ -1,0 +1,28 @@
+cat > .gitignore <<'EOF'
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environments
+.venv/
+venv/
+**/.venv/
+**/venv/
+
+# Environment secrets
+.env
+.env.*
+
+# Private files
+prompts.txt
+.claude/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# macOS
+.DS_Store
+EOF
