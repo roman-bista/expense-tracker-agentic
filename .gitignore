@@ -1,23 +1,13 @@
-cat > .gitignore <<'EOF'
-# Python
-__pycache__/
-*.py[cod]
-
-# Virtual environments
-.venv/
-venv/
-**/.venv/
-**/venv/
-
+```gitignore
 # Environment variables and secrets
 .env
 .env.*
 
 # Private files
 prompts.txt
-**/prompts.txt
+
+# Claude Code - ignore project-local configuration
 .claude/
-**/.claude/
 
 # macOS
 .DS_Store
@@ -26,15 +16,4 @@ prompts.txt
 *.db
 *.sqlite
 *.sqlite3
-EOF
-# Claude Code - local/private configuration
-.claude/settings.local.json
-.claude/plans/
-.claude/*.local.json
-
-# Claude Code - private project data
-.claude/debug/
-.claude/file-history/
-.claude/shell-snapshots/
-.claude/
-**/.claude/
+```
