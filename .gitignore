@@ -1,13 +1,31 @@
-```gitignore
 # Environment variables and secrets
 .env
 .env.*
+*.pem
+*.key
+
+# Python cache and tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
 
 # Private files
 prompts.txt
 
-# Claude Code - ignore project-local configuration
-.claude/
+# Claude Code - ignore private/local state, keep shared commands and specs
+.claude/*
+!.claude/commands/
+!.claude/specs/
+.claude/commands/*
+.claude/specs/*
+!.claude/commands/*.md
+!.claude/specs/*.md
+!.claude/launch.json
 
 # macOS
 .DS_Store
@@ -16,4 +34,3 @@ prompts.txt
 *.db
 *.sqlite
 *.sqlite3
-```
