@@ -10,7 +10,6 @@ import pytest
 
 INVALID_MESSAGE = "Invalid email or password."
 LOGGED_OUT_MESSAGE = "You have been signed out."
-PROFILE_PLACEHOLDER = "Profile page — coming in Step 4"
 
 DEMO_EMAIL = "demo@spendly.com"
 DEMO_PASSWORD = "demo123"
@@ -80,10 +79,13 @@ def test_valid_credentials_redirect_to_profile(client):
     assert response.headers["Location"].endswith("/profile")
 
 
-def test_profile_is_reachable_after_login(client):
+def test_profile_page_renders_for_logged_in_user(client):
     client.post("/login", data=VALID_LOGIN, follow_redirects=True)
 
-    assert PROFILE_PLACEHOLDER in _body(client.get("/profile"))
+    response = client.get("/profile")
+    assert response.status_code == 200
+    assert "Demo User" in _body(response)
+    assert "demo@spendly.com" in _body(response)
 
 
 def test_session_holds_only_identity(client):
