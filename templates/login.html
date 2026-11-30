@@ -17,6 +17,12 @@
             <div class="auth-error">{{ error }}</div>
             {% endif %}
 
+            {% with messages = get_flashed_messages() %}
+            {% for message in messages %}
+            <div class="auth-success">{{ message }}</div>
+            {% endfor %}
+            {% endwith %}
+
             <form method="POST" action="/login">
                 <div class="form-group">
                     <label for="email">Email address</label>
