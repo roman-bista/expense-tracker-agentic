@@ -4,6 +4,16 @@
 
 {% block content %}
 
+{% with messages = get_flashed_messages() %}
+{% if messages %}
+<div class="flash-stack">
+    {% for message in messages %}
+    <div class="flash-message">{{ message }}</div>
+    {% endfor %}
+</div>
+{% endif %}
+{% endwith %}
+
 <section class="profile-section">
 
     <header class="profile-card">
@@ -23,6 +33,8 @@
            {% if p.active %}aria-current="page"{% endif %}>{{ p.label }}</a>
         {% endfor %}
     </nav>
+
+    <a class="profile-add-link" href="{{ url_for('add_expense') }}">+ Add expense</a>
 
     <div class="profile-stats">
         {% for stat in stats %}
