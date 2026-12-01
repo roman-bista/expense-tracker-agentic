@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from datetime import datetime
 from functools import wraps
 
 from flask import Flask, flash, redirect, render_template, request, session, url_for
@@ -51,48 +52,119 @@ def _login_required(view):
 
 
 # ------------------------------------------------------------------ #
-# Profile page sample data (Step 4)                                   #
+# Profile data helpers (Step 5)                                       #
 #                                                                     #
-# Deliberately hardcoded: this step only designs the page. Step 5     #
-# replaces these constants with queries against the ``expenses``      #
-# table, using ``session["user_id"]``.                                #
+# Step 4 hardcoded the page content; these functions replace those    #
+# constants with queries scoped to the signed-in user's ``user_id``.  #
+# Each takes an open connection so the view can reuse one transaction. #
 # ------------------------------------------------------------------ #
 
-PROFILE_USER = {
-    "initials": "DU",
-    "name": "Demo User",
-    "email": "demo@spendly.com",
-    "member_since": "January 15, 2026",
-}
+# Recent transactions shown on the profile page.
+RECENT_TX_LIMIT = 10
 
-PROFILE_STATS = (
-    {"label": "Total spent", "value": "$356.24"},
-    {"label": "Transactions", "value": "8"},
-    {"label": "Most frequent", "value": "Food"},
-)
 
-# Mirrors the eight rows inserted by ``seed_db()``, newest first.
-PROFILE_TRANSACTIONS = (
-    {"date": "Nov 18, 2026", "description": "Gift for a friend", "category": "Other", "amount": 40.00},
-    {"date": "Nov 15, 2026", "description": "Coffee beans", "category": "Food", "amount": 12.99},
-    {"date": "Nov 12, 2026", "description": "Household supplies", "category": "Shopping", "amount": 65.75},
-    {"date": "Nov 10, 2026", "description": "Cinema ticket", "category": "Entertainment", "amount": 18.00},
-    {"date": "Nov 08, 2026", "description": "Pharmacy", "category": "Health", "amount": 30.00},
-    {"date": "Nov 06, 2026", "description": "Internet bill", "category": "Bills", "amount": 120.00},
-    {"date": "Nov 04, 2026", "description": "Metro card top-up", "category": "Transport", "amount": 45.00},
-    {"date": "Nov 02, 2026", "description": "Lunch at a cafe", "category": "Food", "amount": 24.50},
-)
+def _format_member_since(created_at):
+    """Render a ``users.created_at`` value as "January 15, 2026"."""
+    if not created_at:
+        return "—"
+    try:
+        return datetime.strptime(created_at[:10], "%Y-%m-%d").strftime("%B %-d, %Y")
+    except (TypeError, ValueError):
+        return created_at
 
-# Percentages are shares of the $356.24 total, pre-rounded for display.
-PROFILE_CATEGORIES = (
-    {"name": "Bills", "amount": 120.00, "percent": 33.7},
-    {"name": "Shopping", "amount": 65.75, "percent": 18.5},
-    {"name": "Transport", "amount": 45.00, "percent": 12.6},
-    {"name": "Other", "amount": 40.00, "percent": 11.2},
-    {"name": "Food", "amount": 37.49, "percent": 10.5},
-    {"name": "Health", "amount": 30.00, "percent": 8.4},
-    {"name": "Entertainment", "amount": 18.00, "percent": 5.1},
-)
+
+def _initials(name):
+    """Up to two uppercase initials from a display name ("Demo User" -> "DU")."""
+    words = (name or "").split()
+    return "".join(word[0] for word in words[:2]).upper() or "?"
+
+
+def _format_tx_date(value):
+    """Render an ``expenses.date`` value (YYYY-MM-DD) as "Nov 18, 2026".
+
+    Returns the value unchanged when it is empty or not a valid date.
+    """
+    if not value:
+        return value
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").strftime("%b %-d, %Y")
+    except (TypeError, ValueError):
+        return value
+
+
+def _profile_transactions(conn, user_id):
+    """Return the user's most recent expenses, newest first.
+
+    At most ``RECENT_TX_LIMIT`` rows; each dict has ``date`` (formatted),
+    ``description`` (empty string when NULL), ``category`` and ``amount``.
+    """
+    rows = conn.execute(
+        "SELECT date, description, category, amount"
+        " FROM expenses WHERE user_id = ?"
+        " ORDER BY date DESC, id DESC LIMIT ?",
+        (user_id, RECENT_TX_LIMIT),
+    ).fetchall()
+    return [
+        {
+            "date": _format_tx_date(row["date"]),
+            "description": row["description"] or "",
+            "category": str(row["category"]),
+            "amount": row["amount"],
+        }
+        for row in rows
+    ]
+
+
+def _profile_stats(conn, user_id):
+    """Return the three summary tiles for the user's expenses.
+
+    The "Top category" tile is the category with the highest total spend, not
+    the most frequent one. A user with no expenses gets "$0.00", "0" and an
+    em dash.
+    """
+    totals = conn.execute(
+        "SELECT COALESCE(SUM(amount), 0.0) AS total, COUNT(*) AS tx_count"
+        " FROM expenses WHERE user_id = ?",
+        (user_id,),
+    ).fetchone()
+
+    top = conn.execute(
+        "SELECT category FROM expenses WHERE user_id = ?"
+        " GROUP BY category ORDER BY SUM(amount) DESC LIMIT 1",
+        (user_id,),
+    ).fetchone()
+
+    return [
+        {"label": "Total spent", "value": f"${totals['total']:.2f}"},
+        {"label": "Transactions", "value": str(totals["tx_count"])},
+        {"label": "Top category", "value": top["category"] if top else "—"},
+    ]
+
+
+def _profile_categories(conn, user_id):
+    """Return per-category totals with their share of overall spend.
+
+    Each entry is ``{"name", "amount", "percent"}`` ordered by amount
+    descending; an account with no expenses yields an empty list.
+    """
+    rows = conn.execute(
+        "SELECT category, SUM(amount) AS cat_total FROM expenses"
+        " WHERE user_id = ? GROUP BY category ORDER BY cat_total DESC",
+        (user_id,),
+    ).fetchall()
+
+    grand_total = sum(row["cat_total"] for row in rows)
+    if not grand_total:
+        return []
+
+    return [
+        {
+            "name": row["category"],
+            "amount": row["cat_total"],
+            "percent": round(row["cat_total"] / grand_total * 100, 1),
+        }
+        for row in rows
+    ]
 
 
 # ------------------------------------------------------------------ #
@@ -193,12 +265,32 @@ def logout():
 @app.route("/profile")
 @_login_required
 def profile():
+    user_id = session["user_id"]
+
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT name, email, created_at FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+
+        user = {
+            "initials": _initials(row["name"]),
+            "name": row["name"],
+            "email": row["email"],
+            "member_since": _format_member_since(row["created_at"]),
+        }
+        transactions = _profile_transactions(conn, user_id)
+        stats = _profile_stats(conn, user_id)
+        categories = _profile_categories(conn, user_id)
+    finally:
+        conn.close()
+
     return render_template(
         "profile.html",
-        user=PROFILE_USER,
-        stats=PROFILE_STATS,
-        transactions=PROFILE_TRANSACTIONS,
-        categories=PROFILE_CATEGORIES,
+        user=user,
+        stats=stats,
+        transactions=transactions,
+        categories=categories,
     )
 
 
