@@ -7,7 +7,7 @@ from functools import wraps
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from database.db import get_db, init_db, seed_db
+from database.db import CATEGORIES, get_db, init_db, seed_db
 
 app = Flask(__name__)
 
@@ -35,6 +35,26 @@ def _validate_registration(name, email, password):
 
     if len(password) < 8:
         return "Password must be at least 8 characters."
+
+    return None
+
+
+def _validate_expense(amount_text, category, date_text):
+    """Return an error message for invalid expense input, else None."""
+    try:
+        amount = float(amount_text)
+    except (TypeError, ValueError):
+        return "Please enter a valid amount."
+    if amount <= 0:
+        return "Please enter a valid amount."
+
+    if category not in CATEGORIES:
+        return "Please choose a valid category."
+
+    try:
+        datetime.strptime(date_text, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return "Please enter a valid date."
 
     return None
 
@@ -381,9 +401,58 @@ def profile():
     )
 
 
-@app.route("/expenses/add")
+def _expense_categories(selected=None):
+    """Return ``CATEGORIES`` as option dicts flagging the chosen one."""
+    return [
+        {"name": category, "is_selected": category == selected}
+        for category in CATEGORIES
+    ]
+
+
+@app.route("/expenses/add", methods=["GET", "POST"])
+@_login_required
 def add_expense():
-    return "Add expense — coming in Step 7"
+    if request.method == "GET":
+        return render_template(
+            "add_expense.html", categories=_expense_categories()
+        )
+
+    amount_text = request.form.get("amount", "").strip()
+    category = request.form.get("category", "").strip()
+    date_text = request.form.get("date", "").strip()
+    description = request.form.get("description", "").strip()
+
+    error = _validate_expense(amount_text, category, date_text)
+    if error:
+        return render_template(
+            "add_expense.html",
+            error=error,
+            amount=amount_text,
+            category=category,
+            date=date_text,
+            description=description,
+            categories=_expense_categories(category),
+        ), 400
+
+    conn = get_db()
+    try:
+        conn.execute(
+            "INSERT INTO expenses (user_id, amount, category, date, description)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (
+                session["user_id"],
+                float(amount_text),
+                category,
+                date_text,
+                description or None,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    flash("Expense added.")
+    return redirect(url_for("profile"))
 
 
 @app.route("/expenses/<int:id>/edit")
