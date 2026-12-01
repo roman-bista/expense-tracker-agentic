@@ -80,9 +80,10 @@ def test_user_card_shows_name_and_email(logged_in):
 def test_three_summary_stats_are_shown(logged_in):
     body = _body(logged_in.get("/profile"))
 
-    for label in ("Total spent", "Transactions", "Most frequent"):
+    for label in ("Total spent", "Transactions", "Top category"):
         assert label in body
     assert "$356.24" in body
+    assert "Bills" in body
 
 
 def test_transaction_table_has_at_least_three_rows(logged_in):
@@ -129,3 +130,30 @@ def test_page_never_exposes_a_password_hash(logged_in):
 
     assert "password_hash" not in body
     assert "pbkdf2:" not in body
+
+
+# ------------------------------------------------------------------ #
+# Live data (Step 5)                                                  #
+# ------------------------------------------------------------------ #
+
+def test_hardcoded_profile_constants_are_gone():
+    with open("app.py", encoding="utf-8") as fh:
+        source = fh.read()
+
+    for name in ("PROFILE_USER", "PROFILE_STATS", "PROFILE_TRANSACTIONS", "PROFILE_CATEGORIES"):
+        assert name not in source
+
+
+def test_second_user_sees_only_their_own_data(client):
+    client.post(
+        "/register",
+        data={"name": "Rita Example", "email": "rita@example.com", "password": "supersecret"},
+    )
+    client.post("/login", data={"email": "rita@example.com", "password": "supersecret"})
+
+    body = _body(client.get("/profile"))
+
+    assert "Rita Example" in body
+    assert "rita@example.com" in body
+    assert "demo@spendly.com" not in body
+    assert "$0.00" in body
