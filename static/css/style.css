@@ -854,6 +854,49 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* ------------------------------------------------------------------ */
+/* Profile date filter (Step 6)                                        */
+/* ------------------------------------------------------------------ */
+
+.profile-filter {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.profile-filter-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    margin-right: 0.35rem;
+}
+
+.profile-filter-link {
+    display: inline-block;
+    padding: 0.4rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--paper-card);
+    color: var(--ink-muted);
+    font-size: 0.85rem;
+    text-decoration: none;
+    transition: color 0.15s ease, background 0.15s ease;
+}
+
+.profile-filter-link:hover {
+    color: var(--ink);
+}
+
+.profile-filter-link.is-active {
+    background: var(--accent-light);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 500;
+}
+
+/* ------------------------------------------------------------------ */
 /* Responsive                                                          */
 /* ------------------------------------------------------------------ */
 

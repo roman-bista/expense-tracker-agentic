@@ -15,6 +15,15 @@
         </div>
     </header>
 
+    <nav class="profile-filter" aria-label="Filter expenses by period">
+        <span class="profile-filter-label">Period</span>
+        {% for p in periods %}
+        <a class="profile-filter-link{% if p.active %} is-active{% endif %}"
+           href="{{ url_for('profile', period=p.value) }}"
+           {% if p.active %}aria-current="page"{% endif %}>{{ p.label }}</a>
+        {% endfor %}
+    </nav>
+
     <div class="profile-stats">
         {% for stat in stats %}
         <div class="profile-stat">
