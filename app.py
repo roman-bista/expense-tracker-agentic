@@ -1,6 +1,7 @@
+import calendar
 import os
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime
 from functools import wraps
 
 from flask import Flask, flash, redirect, render_template, request, session, url_for
@@ -62,6 +63,76 @@ def _login_required(view):
 # Recent transactions shown on the profile page.
 RECENT_TX_LIMIT = 10
 
+# Date-filter choices for the profile page, in display order (Step 6).
+PERIODS = (
+    {"value": "all", "label": "All time"},
+    {"value": "month", "label": "This month"},
+    {"value": "last_month", "label": "Last month"},
+    {"value": "quarter", "label": "Last 3 months"},
+)
+
+
+def _iso(value):
+    """Format a ``date`` as the YYYY-MM-DD text stored in ``expenses.date``."""
+    return f"{value:%Y-%m-%d}"
+
+
+def _months_back(day, months):
+    """Return the first day of the month ``months`` before ``day``'s month."""
+    index = (day.month - 1) - months
+    year, month = divmod(index, 12)
+    return date(day.year + year, month + 1, 1)
+
+
+def _period_bounds(period):
+    """Return the inclusive ``(start, end)`` date window for a period.
+
+    Values are ``YYYY-MM-DD`` strings comparable with ``expenses.date``;
+    ``None`` means unbounded. Unknown periods fall back to "all time".
+    Uses :func:`datetime.date.today` so tests can monkeypatch ``app.date``.
+    """
+    today = date.today()
+
+    if period == "month":
+        return _iso(today.replace(day=1)), None
+
+    if period == "last_month":
+        first_of_prev = _months_back(today, 1)
+        last_day = calendar.monthrange(first_of_prev.year, first_of_prev.month)[1]
+        return _iso(first_of_prev), _iso(first_of_prev.replace(day=last_day))
+
+    if period == "quarter":
+        return _iso(_months_back(today, 3)), None
+
+    return None, None  # "all" and anything unrecognised
+
+
+def _period_options(active):
+    """Return ``PERIODS`` with an ``active`` flag for the template."""
+    return [
+        {**period, "active": period["value"] == active}
+        for period in PERIODS
+    ]
+
+
+def _date_clause(bounds):
+    """Return the SQL fragment and parameters for an optional date window.
+
+    ``bounds`` is a ``(start, end)`` pair where either side may be ``None``;
+    the fragment is appended to a ``WHERE user_id = ?`` clause.
+    """
+    if not bounds:
+        return "", []
+    clause, params = "", []
+    start, end = bounds
+    if start:
+        clause += " AND date >= ?"
+        params.append(start)
+    if end:
+        clause += " AND date <= ?"
+        params.append(end)
+    return clause, params
+
 
 def _format_member_since(created_at):
     """Render a ``users.created_at`` value as "January 15, 2026"."""
@@ -92,17 +163,19 @@ def _format_tx_date(value):
         return value
 
 
-def _profile_transactions(conn, user_id):
+def _profile_transactions(conn, user_id, bounds=None):
     """Return the user's most recent expenses, newest first.
 
-    At most ``RECENT_TX_LIMIT`` rows; each dict has ``date`` (formatted),
+    At most ``RECENT_TX_LIMIT`` rows, optionally restricted to the
+    ``bounds`` ``(start, end)`` window; each dict has ``date`` (formatted),
     ``description`` (empty string when NULL), ``category`` and ``amount``.
     """
+    date_sql, date_params = _date_clause(bounds)
     rows = conn.execute(
         "SELECT date, description, category, amount"
-        " FROM expenses WHERE user_id = ?"
+        " FROM expenses WHERE user_id = ?" + date_sql +
         " ORDER BY date DESC, id DESC LIMIT ?",
-        (user_id, RECENT_TX_LIMIT),
+        (user_id, *date_params, RECENT_TX_LIMIT),
     ).fetchall()
     return [
         {
@@ -115,23 +188,25 @@ def _profile_transactions(conn, user_id):
     ]
 
 
-def _profile_stats(conn, user_id):
+def _profile_stats(conn, user_id, bounds=None):
     """Return the three summary tiles for the user's expenses.
 
     The "Top category" tile is the category with the highest total spend, not
     the most frequent one. A user with no expenses gets "$0.00", "0" and an
-    em dash.
+    em dash. ``bounds`` optionally restricts all tiles to a date window.
     """
+    date_sql, date_params = _date_clause(bounds)
+
     totals = conn.execute(
         "SELECT COALESCE(SUM(amount), 0.0) AS total, COUNT(*) AS tx_count"
-        " FROM expenses WHERE user_id = ?",
-        (user_id,),
+        " FROM expenses WHERE user_id = ?" + date_sql,
+        (user_id, *date_params),
     ).fetchone()
 
     top = conn.execute(
-        "SELECT category FROM expenses WHERE user_id = ?"
+        "SELECT category FROM expenses WHERE user_id = ?" + date_sql +
         " GROUP BY category ORDER BY SUM(amount) DESC LIMIT 1",
-        (user_id,),
+        (user_id, *date_params),
     ).fetchone()
 
     return [
@@ -141,16 +216,20 @@ def _profile_stats(conn, user_id):
     ]
 
 
-def _profile_categories(conn, user_id):
+def _profile_categories(conn, user_id, bounds=None):
     """Return per-category totals with their share of overall spend.
 
     Each entry is ``{"name", "amount", "percent"}`` ordered by amount
     descending; an account with no expenses yields an empty list.
+    ``bounds`` optionally restricts the breakdown to a date window.
     """
+    date_sql, date_params = _date_clause(bounds)
+
     rows = conn.execute(
         "SELECT category, SUM(amount) AS cat_total FROM expenses"
-        " WHERE user_id = ? GROUP BY category ORDER BY cat_total DESC",
-        (user_id,),
+        " WHERE user_id = ?" + date_sql + " GROUP BY category"
+        " ORDER BY cat_total DESC",
+        (user_id, *date_params),
     ).fetchall()
 
     grand_total = sum(row["cat_total"] for row in rows)
@@ -267,6 +346,12 @@ def logout():
 def profile():
     user_id = session["user_id"]
 
+    # Unknown periods fall back to "all time" rather than erroring.
+    period = request.args.get("period", "all")
+    if period not in {choice["value"] for choice in PERIODS}:
+        period = "all"
+    bounds = _period_bounds(period)
+
     conn = get_db()
     try:
         row = conn.execute(
@@ -279,9 +364,9 @@ def profile():
             "email": row["email"],
             "member_since": _format_member_since(row["created_at"]),
         }
-        transactions = _profile_transactions(conn, user_id)
-        stats = _profile_stats(conn, user_id)
-        categories = _profile_categories(conn, user_id)
+        transactions = _profile_transactions(conn, user_id, bounds)
+        stats = _profile_stats(conn, user_id, bounds)
+        categories = _profile_categories(conn, user_id, bounds)
     finally:
         conn.close()
 
@@ -291,6 +376,8 @@ def profile():
         stats=stats,
         transactions=transactions,
         categories=categories,
+        period=period,
+        periods=_period_options(period),
     )
 
 
