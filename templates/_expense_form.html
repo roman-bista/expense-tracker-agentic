@@ -1,0 +1,38 @@
+<div class="auth-card">
+    {% if error %}
+    <div class="auth-error">{{ error }}</div>
+    {% endif %}
+
+    <form method="POST" action="{{ action_url or url_for('add_expense') }}">
+        <div class="form-group">
+            <label for="amount">Amount</label>
+            <input type="number" id="amount" name="amount"
+                   class="form-input" placeholder="0.00"
+                   step="0.01" min="0.01"
+                   value="{{ amount or '' }}"
+                   required autofocus>
+        </div>
+        <div class="form-group">
+            <label for="category">Category</label>
+            <select id="category" name="category" class="form-input" required>
+                {% for c in categories %}
+                <option value="{{ c.name }}"{% if c.is_selected %} selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="date">Date</label>
+            <input type="date" id="date" name="date"
+                   class="form-input"
+                   value="{{ date or '' }}"
+                   required>
+        </div>
+        <div class="form-group">
+            <label for="description">Description</label>
+            <input type="text" id="description" name="description"
+                   class="form-input" placeholder="Optional note"
+                   value="{{ description or '' }}">
+        </div>
+        <button type="submit" class="btn-submit">{{ submit_label or 'Add expense' }}</button>
+    </form>
+</div>
