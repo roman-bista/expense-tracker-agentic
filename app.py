@@ -4,7 +4,16 @@ import sqlite3
 from datetime import date, datetime
 from functools import wraps
 
-from flask import Flask, flash, redirect, render_template, request, session, url_for
+from flask import (
+    Flask,
+    abort,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database.db import CATEGORIES, get_db, init_db, seed_db
@@ -192,13 +201,14 @@ def _profile_transactions(conn, user_id, bounds=None):
     """
     date_sql, date_params = _date_clause(bounds)
     rows = conn.execute(
-        "SELECT date, description, category, amount"
+        "SELECT id, date, description, category, amount"
         " FROM expenses WHERE user_id = ?" + date_sql +
         " ORDER BY date DESC, id DESC LIMIT ?",
         (user_id, *date_params, RECENT_TX_LIMIT),
     ).fetchall()
     return [
         {
+            "id": row["id"],
             "date": _format_tx_date(row["date"]),
             "description": row["description"] or "",
             "category": str(row["category"]),
@@ -455,9 +465,72 @@ def add_expense():
     return redirect(url_for("profile"))
 
 
-@app.route("/expenses/<int:id>/edit")
+@app.route("/expenses/<int:id>/edit", methods=["GET", "POST"])
+@_login_required
 def edit_expense(id):
-    return "Edit expense — coming in Step 8"
+    conn = get_db()
+    try:
+        expense = conn.execute(
+            "SELECT id, amount, category, date, description"
+            " FROM expenses WHERE id = ? AND user_id = ?",
+            (id, session["user_id"]),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    # A missing id and someone else's id are indistinguishable on purpose.
+    if expense is None:
+        abort(404)
+
+    if request.method == "GET":
+        return render_template(
+            "edit_expense.html",
+            expense_id=expense["id"],
+            amount=f"{expense['amount']:.2f}",
+            category=expense["category"],
+            date=expense["date"],
+            description=expense["description"] or "",
+            categories=_expense_categories(expense["category"]),
+        )
+
+    amount_text = request.form.get("amount", "").strip()
+    category = request.form.get("category", "").strip()
+    date_text = request.form.get("date", "").strip()
+    description = request.form.get("description", "").strip()
+
+    error = _validate_expense(amount_text, category, date_text)
+    if error:
+        return render_template(
+            "edit_expense.html",
+            error=error,
+            expense_id=id,
+            amount=amount_text,
+            category=category,
+            date=date_text,
+            description=description,
+            categories=_expense_categories(category),
+        ), 400
+
+    conn = get_db()
+    try:
+        conn.execute(
+            "UPDATE expenses SET amount = ?, category = ?, date = ?, description = ?"
+            " WHERE id = ? AND user_id = ?",
+            (
+                float(amount_text),
+                category,
+                date_text,
+                description or None,
+                id,
+                session["user_id"],
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    flash("Expense updated.")
+    return redirect(url_for("profile"))
 
 
 @app.route("/expenses/<int:id>/delete")

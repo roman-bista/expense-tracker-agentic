@@ -63,7 +63,10 @@
                         {% for tx in transactions %}
                         <tr>
                             <td class="profile-date">{{ tx.date }}</td>
-                            <td>{{ tx.description }}</td>
+                            <td>
+                                {% if tx.description %}{{ tx.description }}{% endif %}
+                                <a class="profile-edit-link" href="{{ url_for('edit_expense', id=tx.id) }}">Edit</a>
+                            </td>
                             <td><span class="badge cat-{{ tx.category|lower }}">{{ tx.category }}</span></td>
                             <td class="profile-amount">${{ "%.2f"|format(tx.amount) }}</td>
                         </tr>
